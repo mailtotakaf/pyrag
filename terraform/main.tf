@@ -139,6 +139,13 @@ data "aws_iam_policy_document" "lambda_extra" {
     actions = ["dynamodb:PutItem"]
     resources = [aws_dynamodb_table.inquiries.arn]
   }
+
+  statement {
+    sid     = "BedrockInvoke"
+    effect  = "Allow"
+    actions = ["bedrock:InvokeModel"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "lambda_extra" {
@@ -169,6 +176,8 @@ resource "aws_lambda_function" "pyrag" {
       S3_BUCKET     = aws_s3_bucket.kb.bucket
       S3_KEY        = var.kb_key
       ALLOW_ORIGINS = var.allow_origins
+      ENABLE_GENERATION = "1"
+      BEDROCK_MODEL     = var.bedrock_model
     }
   }
 
@@ -220,4 +229,9 @@ resource "aws_lambda_permission" "allow_apigw_invoke" {
   function_name = aws_lambda_function.pyrag.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*"
+}
+
+variable "bedrock_model" {
+  type    = string
+  default = "anthropic.claude-3-haiku-20240307"
 }

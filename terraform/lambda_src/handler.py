@@ -32,6 +32,34 @@ NG_WORDS = {"ファック", "fuck"}  # 必要に応じて拡張
 
 STOPWORDS = {"無料", "有料", "です", "ます", "ですか", "？", "?"}
 
+# 生成を止めたいときは ENABLE_GENERATION=0 にする
+USE_GEN = os.environ.get("ENABLE_GENERATION", "1") == "1"
+BEDROCK_MODEL = os.environ.get("BEDROCK_MODEL", "anthropic.claude-3-haiku-20240307")
+brt = boto3.client(
+    "bedrock-runtime", region_name=os.environ.get("AWS_REGION", "ap-northeast-1")
+)
+
+
+def gen_with_bedrock(context_text: str, user_msg: str) -> str:
+    prompt = f"""あなたはカスタマーサポート担当です。次の知識のみを根拠に、質問に1〜2文で簡潔に日本語で回答。
+    禁止: 知識にない断定/雑談/不適切表現。
+
+    # 知識
+    {context_text}
+
+    # 質問
+    {user_msg}
+    """
+    payload = {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": 200,
+        "temperature": 0.2,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+    }
+    r = brt.invoke_model(modelId=BEDROCK_MODEL, body=json.dumps(payload))
+    out = json.loads(r["body"].read())
+    return "".join([b.get("text", "") for b in out.get("content", [])]) or context_text
+
 
 # ストップワード除去（“無料”だけでマッチしない）
 def _tokenize(text: str) -> List[str]:
@@ -68,7 +96,9 @@ def _load_kb_from_s3(force: bool = False) -> List[Dict[str, Any]]:
     kb: List[Dict[str, Any]] = []
     for item in data:
         if "q" in item and "a" in item:
-            kb.append({"q": str(item["q"]), "a": str(item["a"]), "tags": item.get("tags", [])})
+            kb.append(
+                {"q": str(item["q"]), "a": str(item["a"]), "tags": item.get("tags", [])}
+            )
 
     _KB_CACHE = kb
     _KB_ETAG = etag
@@ -103,7 +133,13 @@ def _find_best_answer(user_q: str, kb: List[Dict[str, Any]]) -> Dict[str, Any]:
         score = _score_question(user_q, item["q"])
         if score > best_score:
             best_score = score
-            best = {"index": i, "q": item["q"], "a": item["a"], "tags": item.get("tags", []), "score": score}
+            best = {
+                "index": i,
+                "q": item["q"],
+                "a": item["a"],
+                "tags": item.get("tags", []),
+                "score": score,
+            }
     return best or {"index": -1, "q": "", "a": "", "tags": [], "score": 0.0}
 
 
@@ -144,7 +180,8 @@ def handler(event, context):
         # HTTP API v2 / REST 両対応の method 取得
         method = (
             event.get("requestContext", {}).get("http", {}).get("method")
-            or event.get("httpMethod") or ""
+            or event.get("httpMethod")
+            or ""
         ).upper()
         if method == "OPTIONS":
             return _json_response({}, 200)
@@ -161,9 +198,11 @@ def handler(event, context):
 
         if not user_message:
             return _json_response({"error": "user_message is required"}, 400)
-        
+
             if _contains_ng(user_message):
-                answer_text = "不適切な表現が含まれています。内容を言い換えてご質問ください。"
+                answer_text = (
+                    "不適切な表現が含まれています。内容を言い換えてご質問ください。"
+                )
                 now = datetime.now(timezone.utc).isoformat()
                 item = {
                     "id": str(uuid.uuid4()),
@@ -179,13 +218,16 @@ def handler(event, context):
                     "metadata": metadata,
                 }
                 _put_log_to_ddb(_to_ddb(item))
-                return _json_response({
-                    "answer": answer_text,
-                    "confidence": 0.0,
-                    "needs_handoff": True,
-                    "source": {"q": "", "index": -1, "tags": ["profanity"]},
-                    "session_id": session_id,
-                }, 200)
+                return _json_response(
+                    {
+                        "answer": answer_text,
+                        "confidence": 0.0,
+                        "needs_handoff": True,
+                        "source": {"q": "", "index": -1, "tags": ["profanity"]},
+                        "session_id": session_id,
+                    },
+                    200,
+                )
 
         kb = _load_kb_from_s3()
         best = _find_best_answer(user_message, kb)
@@ -194,22 +236,17 @@ def handler(event, context):
         confidence_float = round(float(best["score"]), 4)
         handoff = _needs_handoff(confidence_float)
 
-        fallback = (
-            "ご質問ありがとうございます。内容を確認のうえ担当者からご連絡いたします。"
-            "営業時間外の場合は翌営業日の対応となる場合がございます。"
-        )
-
+        # handler() の回答決定ロジック付近（NG/handoffは今まで通りフォールバック）
         if not handoff and best["a"]:
-            answer_text = best["a"]
-            source_q = best.get("q", "")
-            source_index = best.get("index", -1)
-            source_tags = best.get("tags", [])
+            answer_text = (
+                gen_with_bedrock(best["a"], user_message) if USE_GEN else best["a"]
+            )
         else:
-            answer_text = fallback
-            # フォールバック時は source を空にする
-            source_q = ""
-            source_index = -1
-            source_tags = []
+            answer_text = (
+                "ご質問ありがとうございます。内容を確認のうえ担当者からご連絡いたします。"
+                "営業時間外の場合は翌営業日の対応となる場合がございます。"
+            )
+            source_q, source_index, source_tags = "", -1, []
 
         now = datetime.now(timezone.utc).isoformat()
         item = {
