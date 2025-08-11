@@ -152,7 +152,7 @@ resource "aws_iam_role_policy_attachment" "lambda_extra" {
 }
 
 # Lambda 関数
-resource "aws_lambda_function" "lag" {
+resource "aws_lambda_function" "pyrag" {
   function_name = "${local.project}-chat"
   role          = aws_iam_role.lambda.arn
   filename      = data.archive_file.lambda_zip.output_path
@@ -197,7 +197,7 @@ resource "aws_apigatewayv2_integration" "lambda" {
   integration_type       = "AWS_PROXY"
   integration_method     = "POST"
   payload_format_version = "2.0"
-  integration_uri        = aws_lambda_function.lag.invoke_arn
+  integration_uri        = aws_lambda_function.pyrag.invoke_arn
 }
 
 resource "aws_apigatewayv2_route" "chat_post" {
@@ -217,7 +217,7 @@ resource "aws_apigatewayv2_stage" "prod" {
 resource "aws_lambda_permission" "allow_apigw_invoke" {
   statement_id  = "AllowAPIGatewayInvoke"
   action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.lag.function_name
+  function_name = aws_lambda_function.pyrag.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*"
 }

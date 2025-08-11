@@ -7,7 +7,7 @@ variable "region" {
 variable "project_name" {
   type        = string
   description = "Prefix for resource names"
-  default     = "lag"
+  default     = "pyrag"
 }
 
 variable "allow_origins" {

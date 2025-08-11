@@ -17,5 +17,5 @@ output "dynamodb_table_name" {
 }
 
 output "lambda_function_name" {
-  value = aws_lambda_function.lag.function_name
+  value = aws_lambda_function.pyrag.function_name
 }

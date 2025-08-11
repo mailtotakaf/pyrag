@@ -16,7 +16,7 @@ s3 = boto3.client("s3")
 dynamodb = boto3.resource("dynamodb")
 
 # ====== 環境変数 ======
-DDB_TABLE = os.environ.get("DDB_TABLE", "LAG_Inquiries")
+DDB_TABLE = os.environ.get("DDB_TABLE", "RAG_Inquiries")
 S3_BUCKET = os.environ.get("S3_BUCKET")
 S3_KEY = os.environ.get("S3_KEY", "kb.json")
 ALLOW_ORIGINS = os.environ.get("ALLOW_ORIGINS", "*")
