@@ -1,0 +1,12 @@
+# terraform
+*.backup
+**/*.tfstate
+*.tfstate
+*.tfstate.backup
+**/*.tfstate
+**/*.tfstate.backup
+.terraform/
+**.hcl
+
+
+*.zip
